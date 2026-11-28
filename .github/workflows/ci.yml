@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 (with built-in node:sqlite)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run Python SQLite helper tests
+        run: python -m unittest tests.test_helper_sqlite -v
+
+      - name: Run Node built-in node:sqlite helper & zero-DLL-lock tests
+        run: node --disable-warning=ExperimentalWarning .\tests\helper-sqlite.js
+
+      - name: Run update guardian & updater-quiescence tests
+        run: node .\tests\maintenance.js
+
+      - name: Run coordinate, storage, and conversation-switch backtests
+        run: |
+          node .\backtest-coordinate.js
+          node .\backtest-storage-source.js
+          node .\tests\conversation-switch.js
+
+      - name: Run PowerShell install/uninstall smoke tests
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\install-smoke.ps1
+
+      - name: Run headless Edge browser regression
+        run: node .\tests\run-browser.cjs

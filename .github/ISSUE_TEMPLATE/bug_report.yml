@@ -1,0 +1,36 @@
+name: Bug Report
+description: Report a layout, navigation, SQLite helper, or update-guardian issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: cursor-version
+    attributes:
+      label: Cursor Version
+      description: Found in Help -> About (e.g. 3.24.18, 3.32.10)
+      placeholder: "3.32.10"
+    validations:
+      required: true
+
+  - type: input
+    id: runtime
+    attributes:
+      label: Windows & Node.js / Python Version
+      placeholder: "Windows 11, Node v22.20.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue and steps to reproduce.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Maintenance Status / Error Logs (optional)
+      description: Paste `.cursor-question-minimap-maintenance-status.json` or non-sensitive stderr output (never paste your helper token).
+      render: text

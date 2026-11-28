@@ -1,0 +1,9 @@
+{
+  "host": "127.0.0.1",
+  "port": 38457,
+  "token": "replace-with-random-install-token",
+  "cursorGlobalStorageDb": "C:\\Users\\<YourUsername>\\AppData\\Roaming\\Cursor\\User\\globalStorage\\state.vscdb",
+  "diagnosticLogPath": ".\\cursor-question-minimap-diagnostics.jsonl",
+  "layoutDiagnostics": false,
+  "diagnosticMaxFileBytes": 2097152
+}

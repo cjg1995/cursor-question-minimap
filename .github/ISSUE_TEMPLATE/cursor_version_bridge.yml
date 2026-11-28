@@ -1,0 +1,26 @@
+name: New Cursor Version Bridge Support
+description: Request exact native virtual-row bridge support for a newer Cursor release
+title: "[Bridge]: Support Cursor v"
+labels: ["enhancement", "cursor-bridge"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The minimap renderer and SQLite full-history fallback work automatically on new Cursor versions (`renderer-only` mode).
+        Open this issue if you want exact native virtual-row `revealBubble` / `scrollBubbleToStart` bridge support for a newly released Cursor version.
+
+  - type: input
+    id: cursor-version
+    attributes:
+      label: Cursor Version & Commit
+      description: Found in Help -> About or `resources/app/product.json`
+      placeholder: "3.32.10"
+    validations:
+      required: true
+
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Context around `onFirstMessageRendered:` (optional)
+      description: If you inspected `workbench.desktop.main.js`, share the ~200 characters surrounding `revealBubble:` / `onFirstMessageRendered:`.
+      render: javascript

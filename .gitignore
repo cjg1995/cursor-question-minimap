@@ -1,0 +1,12 @@
+backups/
+docs/superpowers/
+tmp-*.js
+.worktrees/
+helper-config.json
+.cursor-question-minimap-helper.pid
+cursor-question-minimap-helper*.log
+cursor-question-minimap-diagnostics.jsonl*
+.cursor-question-minimap-maintenance*
+cursor-question-minimap-maintenance*.log*
+__pycache__/
+*.pyc

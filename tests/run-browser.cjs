@@ -1,0 +1,62 @@
+// Standalone browser regression using installed Edge; no personal browser profile.
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+(async () => {
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cqmn-browser-'));
+  const edge = process.env.CQMN_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+  const browser = spawn(edge, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+    '--remote-debugging-port=0', '--window-size=1280,900', '--user-data-dir=' + profile, 'about:blank'],
+    { windowsHide: true, stdio: 'ignore' });
+  const closed = new Promise(resolve => browser.once('close', resolve));
+  let socket;
+  let launchError;
+  browser.on('error', error => { launchError = error; });
+  try {
+    const portFile = path.join(profile, 'DevToolsActivePort');
+    for (let i = 0; i < 100 && !fs.existsSync(portFile) && !launchError; i++) await delay(100);
+    if (launchError) throw launchError;
+    const port = fs.readFileSync(portFile, 'utf8').split('\n')[0];
+    const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
+    socket = new WebSocket(pages.find(page => page.type === 'page').webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+    let sequence = 0;
+    const pending = new Map();
+    socket.onmessage = ({ data }) => {
+      const message = JSON.parse(data);
+      const resolve = pending.get(message.id);
+      if (resolve) { pending.delete(message.id); resolve(message); }
+    };
+    const call = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = ++sequence;
+      const timeout = setTimeout(() => { pending.delete(id); reject(new Error(method + ' timed out')); }, 10000);
+      pending.set(id, result => { clearTimeout(timeout); result.error ? reject(new Error(JSON.stringify(result.error))) : resolve(result.result); });
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    await call('Page.navigate', { url: pathToFileURL(path.join(__dirname, '..', 'backtest-browser.html')).href });
+    let result;
+    for (let i = 0; i < 180; i++) {
+      await delay(250);
+      const response = await call('Runtime.evaluate', { expression: 'JSON.stringify({title:document.title,log:document.getElementById("result")?.textContent || document.body.innerText})', returnByValue: true });
+      result = JSON.parse(response.result.value);
+      if (/^(PASS|FAIL)/.test(result.title)) break;
+    }
+    console.log(result.log);
+    if (!result.title.startsWith('PASS')) throw new Error('Browser regression: ' + result.title);
+    console.log('PASS Edge browser regression');
+    await call('Browser.close').catch(() => {});
+  } finally {
+    socket?.close();
+    browser.kill();
+    await closed;
+    const dir = path.resolve(profile);
+    if (path.dirname(dir) !== path.resolve(os.tmpdir()) || !path.basename(dir).startsWith('cqmn-browser-')) {
+      throw new Error('Unexpected browser fixture directory: ' + dir);
+    }
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

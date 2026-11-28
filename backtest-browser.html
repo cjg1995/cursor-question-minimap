@@ -1,0 +1,916 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Cursor Question Minimap Backtest</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: system-ui, sans-serif;
+    }
+    #scroller {
+      width: 720px;
+      height: 360px;
+      margin: 40px;
+      overflow: auto;
+      border: 1px solid #ccc;
+      position: relative;
+    }
+    #content {
+      height: 3360px;
+      position: relative;
+    }
+    .composer-human-ai-pair-container {
+      position: absolute;
+      left: 40px;
+      width: 520px;
+      height: 88px;
+      overflow: visible;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      background: #fff;
+    }
+    .virtualized-composer-messages-row {
+      position: absolute;
+      inset: 0 auto auto 0;
+      width: 620px;
+      height: 88px;
+    }
+    .virtualized-composer-messages-row > .composer-human-ai-pair-container {
+      position: relative;
+      top: 0;
+    }
+    [data-message-role="human"] {
+      min-height: 102px;
+      box-sizing: border-box;
+      padding: 12px;
+    }
+    #result {
+      white-space: pre-wrap;
+      margin: 0 40px 40px;
+      font: 13px/1.5 Consolas, monospace;
+    }
+    .retained-pane-hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="scroller">
+    <div id="content">
+      <div class="virtualized-composer-messages-row" style="transform: translateY(80px);">
+        <div class="composer-human-ai-pair-container">
+          <div data-message-role="human" data-message-id="q80" data-message-index="1">Question 80</div>
+        </div>
+      </div>
+      <div class="virtualized-composer-messages-row" style="transform: translateY(1600px);">
+        <div class="composer-human-ai-pair-container">
+          <div data-message-role="human" data-message-id="q1600" data-message-index="3">Question 1600</div>
+        </div>
+      </div>
+      <div class="virtualized-composer-messages-row" style="transform: translateY(2600px);">
+        <div class="composer-human-ai-pair-container">
+          <div data-message-role="human" data-message-index="5">Question 2600 rendered suffix</div>
+        </div>
+      </div>
+      <div class="virtualized-composer-messages-row" style="transform: translateY(2880px);">
+        <div class="composer-human-ai-pair-container">
+          <div data-message-role="human" data-message-id="q2880" data-message-index="6">Question 2880</div>
+        </div>
+      </div>
+      <div class="virtualized-composer-messages-row" style="transform: translateY(3000px);">
+        <div class="composer-human-ai-pair-container">
+          <div data-message-role="human" data-message-id="q3000" data-message-index="7">Question 3000</div>
+        </div>
+      </div>
+      <div class="virtualized-composer-messages-row" style="transform: translateY(3120px);">
+        <div class="composer-human-ai-pair-container">
+          <div data-message-role="human" data-message-id="q3120" data-message-index="8">Question 3120</div>
+        </div>
+      </div>
+      <div class="virtualized-composer-messages-row" style="transform: translateY(3240px);">
+        <div class="composer-human-ai-pair-container">
+          <div data-message-role="human" data-message-id="q3240" data-message-index="9">Question 3240</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <pre id="result">RUNNING</pre>
+
+  <script>
+    window.requestAnimationFrame = (callback) => setTimeout(() => callback(performance.now()), 0);
+    const bridgeScroller = document.getElementById("scroller");
+    const bridgeQuestions = [
+      { bubbleId: "q20", questionIndex: 0, headerIndex: 0, text: "Question 20", contentHeightHint: 64, scrollRatioHint: 0.0067 },
+      { bubbleId: "q80", questionIndex: 1, headerIndex: 2, text: "Question 80", contentHeightHint: 64, scrollRatioHint: 0.02 },
+      { bubbleId: "q600", questionIndex: 2, headerIndex: 4, text: "SQLite-only question 600 with a deliberately long prefix that should be clipped before HighlightTarget appears and highlighttarget repeats", contentHeightHint: 64, scrollRatioHint: 0.2 },
+      { bubbleId: "q1600", questionIndex: 3, headerIndex: 6, text: "Question 1600", contentHeightHint: 64, scrollRatioHint: 0.56 },
+      { bubbleId: "q2200", questionIndex: 4, headerIndex: 8, text: "SQLite-only question 2200", contentHeightHint: 64, scrollRatioHint: 0.77 },
+      { bubbleId: "q2600", questionIndex: 5, headerIndex: 10, text: "Question 2600", contentHeightHint: 64, scrollRatioHint: 0.81 },
+      { bubbleId: "q2880", questionIndex: 6, headerIndex: 12, text: "Question 2880", contentHeightHint: 64, scrollRatioHint: 0.89 },
+      { bubbleId: "q3000", questionIndex: 7, headerIndex: 14, text: "Question 3000", contentHeightHint: 64, scrollRatioHint: 0.93 },
+      { bubbleId: "q3120", questionIndex: 8, headerIndex: 16, text: "Question 3120", contentHeightHint: 64, scrollRatioHint: 0.96 },
+      { bubbleId: "q3240", questionIndex: 9, headerIndex: 18, text: "Question 3240", contentHeightHint: 64, scrollRatioHint: 1 }
+    ];
+    window.__bridgeRevealCalls = [];
+    window.__forcedTopVisibleBubbleId = "";
+    window.__forcedActiveBubbleId = "";
+    window.__helperComposerId = "browser-composer";
+    window.__helperQuestions = bridgeQuestions;
+    function getTopVisibleHumanBubbleId() {
+      if (window.__forcedTopVisibleBubbleId) {
+        return window.__forcedTopVisibleBubbleId;
+      }
+      const scrollerRect = bridgeScroller.getBoundingClientRect();
+      let bestNode = null;
+      let bestOffset = Infinity;
+      for (const node of document.querySelectorAll('[data-message-role="human"]')) {
+        const pair = node.closest(".composer-human-ai-pair-container") || node;
+        const offset = pair.getBoundingClientRect().top - scrollerRect.top;
+        if (offset >= 0 && offset <= bridgeScroller.clientHeight && offset < bestOffset) {
+          bestOffset = offset;
+          bestNode = node;
+        }
+      }
+      return bestNode?.getAttribute("data-message-id") || "";
+    }
+    function getActiveHumanBubbleId(markerOffset) {
+      if (window.__forcedActiveBubbleId) {
+        return window.__forcedActiveBubbleId;
+      }
+      const anchorTops = new Map([
+        ["q20", 20], ["q80", 80], ["q600", 600], ["q1600", 1600], ["q2200", 2200],
+        ["q2600", 2600], ["q2880", 2880], ["q3000", 3000], ["q3120", 3120], ["q3240", 3240]
+      ]);
+      const markerTop = bridgeScroller.scrollTop + markerOffset;
+      let activeBubbleId = "";
+      let activeTop = -Infinity;
+      for (const [bubbleId, top] of anchorTops) {
+        if (top <= markerTop && top > activeTop) {
+          activeTop = top;
+          activeBubbleId = bubbleId;
+        }
+      }
+      return activeBubbleId;
+    }
+    window.__cursorQuestionMinimapBridge = {
+      composerId: "browser-composer",
+      selectedBubbleId: "",
+      messages: bridgeQuestions.map(({ bubbleId, questionIndex, text }) => ({ bubbleId, index: questionIndex, text })),
+      revealBubble: (bubbleId) => {
+        window.__bridgeRevealCalls.push(bubbleId);
+      },
+      scrollBubbleToStart: (bubbleId) => {
+        const top = new Map([
+          ["q20", 20], ["q80", 80], ["q600", 600], ["q1600", 1600], ["q2200", 2200],
+          ["q2600", 2600], ["q2880", 2880], ["q3000", 3000], ["q3120", 3120], ["q3240", 3240]
+        ]).get(bubbleId);
+        if (!Number.isFinite(top)) {
+          return false;
+        }
+        const content = document.getElementById("content");
+        content.style.height = `${Math.max(3360, top + bridgeScroller.clientHeight)}px`;
+        bridgeScroller.scrollTop = top;
+        bridgeScroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        return true;
+      },
+      getActiveHumanBubbleId,
+      getTopVisibleHumanBubbleId,
+      isWithinBottomThreshold: (threshold) => bridgeScroller.scrollHeight <= bridgeScroller.clientHeight ||
+        bridgeScroller.scrollTop >= bridgeScroller.scrollHeight - bridgeScroller.clientHeight - threshold
+    };
+    window.__cursorQuestionMinimapHelper = {
+      baseUrl: "http://127.0.0.1:38457",
+      token: "browser-test-token"
+    };
+    window.__helperDelayMs = 500;
+    function waitForHelper(ms, signal) {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, ms);
+        signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(new DOMException("The operation was aborted", "AbortError"));
+        }, { once: true });
+      });
+    }
+    window.fetch = async (url, options) => {
+      await waitForHelper(window.__helperDelayMs, options?.signal);
+      const path = String(url).replace("http://127.0.0.1:38457", "");
+      const headers = options?.headers || {};
+      if (headers["X-Cursor-Question-Minimap-Token"] !== "browser-test-token") {
+        return {
+          ok: false,
+          status: 401,
+          json: async () => ({ error: "unauthorized" })
+        };
+      }
+      if (path === "/questions-for-visible-bubbles" || path.startsWith("/questions?composerId=")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            status: "ok",
+            composerId: window.__helperComposerId,
+            source: "sqlite",
+            questions: window.__helperQuestions
+          })
+        };
+      }
+      return {
+        ok: false,
+        status: 404,
+        json: async () => ({ error: "not_found" })
+      };
+    };
+  </script>
+  <script src="./cursor-question-minimap.js?v=0.5.28"></script>
+  <script>
+    const result = document.getElementById("result");
+    const scroller = document.getElementById("scroller");
+    const lines = [];
+
+    function wait(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function pass(name) {
+      lines.push(`PASS ${name}`);
+    }
+
+    function assert(condition, message) {
+      if (!condition) {
+        throw new Error(message);
+      }
+    }
+
+    function assertEqual(actual, expected, message) {
+      if (actual !== expected) {
+        throw new Error(`${message}: expected ${expected}, got ${actual}`);
+      }
+    }
+
+    function itemButton(title) {
+      return Array.from(document.querySelectorAll(".cqmn-item"))
+        .find((button) => button.title === title);
+    }
+
+    async function waitForItemButton(title) {
+      for (let i = 0; i < 30; i += 1) {
+        const button = itemButton(title);
+        if (button) {
+          return button;
+        }
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(100);
+      }
+      throw new Error(`minimap item button not rendered: ${title}`);
+    }
+
+    async function waitForBarCount(expected, message) {
+      for (let i = 0; i < 30; i += 1) {
+        const count = document.querySelectorAll(".cqmn-bar").length;
+        if (count === expected) {
+          return;
+        }
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(100);
+      }
+      assertEqual(document.querySelectorAll(".cqmn-bar").length, expected, message);
+    }
+
+    async function waitForScrollTop(expected, message) {
+      for (let i = 0; i < 30; i += 1) {
+        if (scroller.scrollTop === expected) {
+          return;
+        }
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(100);
+      }
+      assertEqual(scroller.scrollTop, expected, message);
+    }
+
+    async function run() {
+      try {
+        await wait(120);
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(80);
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, bridgeQuestions.length, "native bridge bars should render before helper history loads");
+        assertEqual(document.querySelectorAll(".cqmn-item").length, 0, "the closed question list must be lazy");
+        assertEqual(window.__cursorQuestionMinimapDebug.diagnostics().entries.length, 0, "layout recording is opt-in");
+        pass("native question bars render while helper history loads");
+
+        await wait(450);
+        const startupScrollTop = scroller.scrollTop;
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(450);
+
+        const dump = window.__cursorQuestionMinimapDebug.dump()[0];
+        assert(dump, "debug dump did not find a minimap record");
+        assertEqual(window.__cursorQuestionMinimapDebug.version, "0.5.28", "loaded script version");
+
+        const shortScroller = document.createElement("div");
+        shortScroller.className = "virtualized-composer-messages-scroll-container";
+        shortScroller.style.cssText = "position:fixed;left:-2000px;top:0;width:720px;height:360px;overflow-y:auto";
+        const shortRow = document.createElement("div");
+        shortRow.className = "virtualized-composer-messages-row";
+        shortRow.style.cssText = "position:sticky;height:82px;overflow:visible;contain:layout";
+        const shortPair = document.createElement("div");
+        shortPair.className = "composer-human-ai-pair-container";
+        const shortHuman = document.createElement("div");
+        shortHuman.dataset.messageRole = "human";
+        shortHuman.style.minHeight = "102px";
+        shortHuman.textContent = "Short conversation question";
+        shortPair.appendChild(shortHuman);
+        shortRow.appendChild(shortPair);
+        shortScroller.appendChild(shortRow);
+        document.body.appendChild(shortScroller);
+        assert(shortRow.scrollHeight > shortRow.clientHeight, "short virtual row must reproduce the misleading size overflow");
+        assert(shortScroller.scrollHeight <= shortScroller.clientHeight, "short real scroller must reproduce the no-overflow state");
+        assertEqual(window.__cursorQuestionMinimapDebug.resolveScroller(shortHuman), shortScroller, "short conversation must keep the real scroll container");
+        shortScroller.remove();
+        pass("short conversations ignore overflow-visible virtual rows");
+        assertEqual(dump.itemCount, 10, "collected question count includes sqlite-only questions");
+        assertEqual(dump.clientHeight, scroller.clientHeight, "overflow-visible virtual rows must not become the minimap scroller");
+        assertEqual(scroller.scrollTop, startupScrollTop, "helper sync should not move the scroller on startup");
+
+        const q80 = dump.items.find((item) => item.bubbleId === "q80");
+        const q1600 = dump.items.find((item) => item.bubbleId === "q1600");
+        const q2600 = dump.items.find((item) => item.bubbleId === "q2600");
+        const q600 = dump.items.find((item) => item.bubbleId === "q600");
+        const q2200 = dump.items.find((item) => item.bubbleId === "q2200");
+        const q3240 = dump.items.find((item) => item.bubbleId === "q3240");
+        assertEqual(q80.top, 80, "q80 cached top");
+        assertEqual(q1600.top, 1600, "q1600 cached top");
+        assertEqual(q2600.top, 2600, "q2600 cached top");
+        assertEqual(q3240.top, 3240, "q3240 cached top");
+        pass("question tops include nested virtual-row transforms");
+        assert(q600 && q600.source === "sqlite", "q600 should come from sqlite helper data");
+        assert(q2200 && q2200.source === "sqlite", "q2200 should come from sqlite helper data");
+        pass("sqlite-only questions merge into the hover list");
+
+        const overlay = document.querySelector(".cqmn-overlay");
+        const popover = document.querySelector(".cqmn-popover");
+        const overlayRect = overlay.getBoundingClientRect();
+        const scrollerRect = scroller.getBoundingClientRect();
+        const popoverTop = Number.parseFloat(popover.style.top);
+        const popoverMaxHeight = Number.parseFloat(popover.style.maxHeight);
+        assert(overlayRect.right <= scrollerRect.right - 24, "overlay should leave room before the scrollbar");
+        assert(popoverTop + popoverMaxHeight <= window.innerHeight - 20, "popover max bottom should stay inside viewport");
+        pass("popover and rail keep viewport margins");
+
+        const collapsedBar = document.querySelector(".cqmn-bar");
+        const collapsedActiveBar = document.querySelector(".cqmn-bar.cqmn-active");
+        const collapsedBarRect = collapsedBar.getBoundingClientRect();
+        assertEqual(Math.round(collapsedBarRect.width), 8, "collapsed WorkBuddy rail bar should be 8px wide");
+        assertEqual(Math.round(collapsedActiveBar.getBoundingClientRect().width), 8, "collapsed active WorkBuddy rail bar should start at 8px wide before expanding");
+
+        overlay.dispatchEvent(new PointerEvent("pointerenter"));
+        await wait(320);
+        const openPopoverRect = popover.getBoundingClientRect();
+        const popoverStyle = getComputedStyle(popover);
+        const list = popover.querySelector(".cqmn-list");
+        const searchInput = popover.querySelector(".cqmn-search-input");
+        const firstItem = popover.querySelector(".cqmn-item");
+        const activeItem = popover.querySelector(".cqmn-item.cqmn-active");
+        const inactiveItem = Array.from(popover.querySelectorAll(".cqmn-item")).find((button) => !button.classList.contains("cqmn-active"));
+        const activeItemBar = activeItem.querySelector(".cqmn-item-bar");
+        const inactiveItemBar = inactiveItem.querySelector(".cqmn-item-bar");
+        assertEqual(popoverStyle.visibility, "visible", "hovered rail should reveal the WorkBuddy card");
+        assertEqual(popoverStyle.opacity, "1", "hovered WorkBuddy card should reach full opacity");
+        assertEqual(popoverStyle.boxSizing, "border-box", "WorkBuddy card should use border-box sizing");
+        assertEqual(Math.round(openPopoverRect.width), 322, "wide WorkBuddy card should match the reference width");
+        assertEqual(popoverStyle.borderRadius, "12px", "WorkBuddy card should use 12px rounded corners");
+        assert(Math.abs(inactiveItemBar.getBoundingClientRect().right - collapsedBarRect.right) <= 3, "expanded WorkBuddy item bars should align horizontally with the collapsed outer rail");
+        assert(searchInput, "question popover should render a search input");
+        assertEqual(searchInput.getAttribute("aria-label"), "搜索问题", "search input should have an accessible label");
+        assertEqual(document.activeElement, searchInput, "opening the question popover should focus search");
+        assert(list, "WorkBuddy card should render an inner list container");
+        assert(firstItem, "WorkBuddy card should render question rows");
+        assert(activeItem, "WorkBuddy card should mark the active question row");
+        const firstItemStyle = getComputedStyle(firstItem);
+        const activeItemStyle = getComputedStyle(activeItem);
+        const listStyle = getComputedStyle(list);
+        assertEqual(listStyle.gap, "0px", "WorkBuddy rows should use continuous 28px row rhythm");
+        assertEqual(listStyle.boxSizing, "border-box", "question list should account for padding when scrolling");
+        const expectedListHeight = Math.floor((Number.parseFloat(popover.style.maxHeight) - 50) / 28) * 28;
+        assertEqual(Math.round(Number.parseFloat(list.style.maxHeight)), expectedListHeight, "question list max height should snap to whole 28px WorkBuddy rows below search");
+        assert(firstItem.querySelector(".cqmn-item-text"), "question row text should be wrapped for stable truncation");
+        assert(activeItemBar && inactiveItemBar, "WorkBuddy rows should render right-side dash bars");
+        assert(["flex-end", "end", "flow-end"].includes(firstItemStyle.justifyContent), `WorkBuddy rows should right-align text against the right bar, got ${firstItemStyle.justifyContent}`);
+        assert(inactiveItemBar.getBoundingClientRect().left >= inactiveItem.querySelector(".cqmn-item-text").getBoundingClientRect().right, "WorkBuddy row text should sit cleanly to the left of its right dash");
+        assertEqual(firstItemStyle.textAlign, "right", "WorkBuddy row text should be right-aligned");
+        assertEqual(firstItemStyle.minHeight, "28px", "WorkBuddy rows should match the 28px reference row height");
+        assertEqual(activeItemStyle.fontWeight, "500", "active WorkBuddy row should use medium emphasis");
+        assertEqual(activeItemStyle.backgroundColor, "rgba(0, 0, 0, 0)", "WorkBuddy active row should stay transparent without a gray pill box");
+        assertEqual(Math.round(inactiveItemBar.getBoundingClientRect().width), 8, "inactive expanded WorkBuddy bar should be 8px wide");
+        assertEqual(Math.round(activeItemBar.getBoundingClientRect().width), 24, "active expanded WorkBuddy bar should stretch to 24px wide");
+
+        const fullBarCount = document.querySelectorAll(".cqmn-bar").length;
+        searchInput.value = "  SQLITE-ONLY QUESTION 2200  ";
+        searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+        await wait(30);
+        assertEqual(popover.querySelectorAll(".cqmn-item").length, 1, "search should use trimmed case-insensitive substring matching");
+        assertEqual(popover.querySelector(".cqmn-item").title, "SQLite-only question 2200", "search should retain the matching question");
+        assertEqual(popover.querySelector(".cqmn-search-meta").textContent, `1/${fullBarCount}`, "search header should show matched/total count");
+        assert(popover.querySelector(".cqmn-search-clear").classList.contains("cqmn-visible"), "clear button should appear while searching");
+        assertEqual(popover.querySelectorAll(".cqmn-match").length, 1, "search should highlight the matched phrase");
+        assertEqual(popover.querySelector(".cqmn-match").textContent, "SQLite-only question 2200", "highlight should preserve the question's original casing");
+        assertEqual(popover.querySelectorAll(".cqmn-item.cqmn-active").length, 0, "filtering out the active question should not mark another result active");
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, fullBarCount, "search should not filter minimap bars");
+
+        searchInput.value = "HIGHLIGHTTARGET";
+        searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+        await wait(30);
+        const contextResult = popover.querySelector(".cqmn-item-text");
+        const contextMatches = popover.querySelectorAll(".cqmn-match");
+        assertEqual(popover.querySelectorAll(".cqmn-item").length, 1, "long-text search should retain its matching question");
+        assert(contextResult.textContent.startsWith("…"), "long-text search should reveal a context snippet around a late match");
+        assertEqual(contextMatches.length, 2, "search should highlight every occurrence in the visible context");
+        assertEqual(contextMatches[0].textContent, "HighlightTarget", "highlight should preserve mixed-case source text");
+        assertEqual(contextMatches[1].textContent, "highlighttarget", "highlight should preserve lowercase source text");
+
+        searchInput.value = "does not exist";
+        searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+        await wait(30);
+        assertEqual(popover.querySelectorAll(".cqmn-item").length, 0, "unmatched search should hide all question rows");
+        assertEqual(popover.querySelector(".cqmn-empty").textContent, "未找到匹配问题", "unmatched search should render an empty state");
+
+        searchInput.value = "2200";
+        searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+        const searchTestWidth = scroller.style.width;
+        scroller.style.width = "719px";
+        window.dispatchEvent(new Event("resize"));
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(120);
+        const restoredSearchInput = popover.querySelector(".cqmn-search-input");
+        assertEqual(restoredSearchInput.value, "2200", "search query should survive a popover rerender");
+        assertEqual(popover.querySelectorAll(".cqmn-item").length, 1, "filtered results should survive a popover rerender");
+        popover.querySelector(".cqmn-search-clear").click();
+        await wait(30);
+        assertEqual(restoredSearchInput.value, "", "clear button should reset the search input");
+        assertEqual(popover.querySelectorAll(".cqmn-item").length, fullBarCount, "clearing search should restore every question row");
+        scroller.style.width = searchTestWidth;
+        window.dispatchEvent(new Event("resize"));
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(120);
+        pass("question search filters only the list and persists across rerenders");
+
+        overlay.dispatchEvent(new PointerEvent("pointerleave"));
+        await wait(430);
+        assert(!overlay.classList.contains("cqmn-open"), "pointerleave should collapse the WorkBuddy panel after the short grace delay");
+        assertEqual(getComputedStyle(popover).visibility, "hidden", "collapsed WorkBuddy panel should return to hidden visibility");
+        pass("WorkBuddy card matches unified rail-aligned styling and expand/collapse motion");
+
+        const wideOverlayWidth = overlayRect.width;
+        const wideRightGap = scrollerRect.right - overlayRect.right;
+        const originalScrollerWidth = scroller.style.width;
+        scroller.style.width = "340px";
+        window.dispatchEvent(new Event("resize"));
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(150);
+        const narrowOverlay = document.querySelector(".cqmn-overlay");
+        const narrowRect = narrowOverlay.getBoundingClientRect();
+        const narrowScrollerRect = scroller.getBoundingClientRect();
+        assert(narrowOverlay.classList.contains("cqmn-edit-pane"), "narrow editor chat should use edit-pane layout");
+        assert(narrowRect.width < wideOverlayWidth, "edit-pane rail should be narrower than agent rail");
+        assert(narrowScrollerRect.right - narrowRect.right < wideRightGap, "edit-pane rail should sit closer to the pane edge");
+        const narrowPopoverWidth = Number.parseFloat(document.querySelector(".cqmn-popover").style.getPropertyValue("--cqmn-panel-width"));
+        assert(narrowPopoverWidth <= 300, "edit-pane popover width should be constrained");
+        scroller.style.width = originalScrollerWidth;
+        window.dispatchEvent(new Event("resize"));
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(150);
+        assert(!document.querySelector(".cqmn-overlay").classList.contains("cqmn-edit-pane"), "wide agent chat should keep agent layout");
+        pass("narrow edit-pane rail is compact and edge-docked");
+
+        scroller.scrollTop = 20;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(120);
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 20", "first question should stay active at its viewport-top boundary");
+        scroller.scrollTop = 76;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(120);
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 20", "adjacent question must not activate before reaching the viewport top");
+        scroller.scrollTop = 80;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(120);
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 80", "adjacent question should activate when its own top reaches the viewport top");
+        pass("top boundary changes active state only at the next question start");
+
+        scroller.scrollTop = 650;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(150);
+        const activeBar = document.querySelector(".cqmn-bar.cqmn-active");
+        assert(activeBar, "active bar should be rendered");
+        assertEqual(activeBar.title, "SQLite-only question 600 with a deliberately long prefix that should be clipped before HighlightTarget appears and highlighttarget repeats", "active bar should follow estimated sqlite position");
+        pass("active bar follows estimated sqlite position");
+
+        scroller.scrollTop = 2200;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(150);
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "SQLite-only question 2200", "exact bridge anchor at the viewport top should override an inaccurate sqlite ratio estimate");
+        assertEqual(document.querySelector(".cqmn-item.cqmn-active").title, "SQLite-only question 2200", "exact bridge anchor should drive active list item");
+        pass("exact bridge anchor drives current conversation highlight");
+
+        const q80Node = document.querySelector('[data-message-id="q80"]');
+        scroller.scrollTop = 651;
+        q80Node.style.transform = `translateY(${scroller.scrollTop - 80}px)`;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(150);
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 80", "visually sticky question should drive active bar");
+        assertEqual(document.querySelector(".cqmn-item.cqmn-active").title, "Question 80", "visually sticky question should drive active list item");
+        q80Node.style.transform = "";
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(150);
+        pass("active bar follows visual DOM position for sticky questions");
+
+        scroller.scrollTop = 2600;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(150);
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 2600", "initial live viewport should drive active bar");
+        assertEqual(document.querySelector(".cqmn-item.cqmn-active").title, "Question 2600", "initial live viewport should drive active list item");
+        pass("initial live viewport drives active state");
+
+        scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(150);
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 3000", "a partially visible final question must not replace the question at the viewport top");
+        assertEqual(document.querySelector(".cqmn-item.cqmn-active").title, "Question 3000", "bottom viewport should keep the top-aligned question active");
+        overlay.dispatchEvent(new PointerEvent("pointerenter"));
+        await wait(320);
+        const bottomList = document.querySelector(".cqmn-list");
+        assert(bottomList.scrollTop >= 0, "hover list should keep active bottom question reachable");
+        const bottomPopoverRect = popover.getBoundingClientRect();
+        const bottomActiveRect = document.querySelector(".cqmn-item.cqmn-active").getBoundingClientRect();
+        assert(bottomActiveRect.bottom <= bottomPopoverRect.bottom - 4, "bottom active row should not be clipped by the popover");
+        overlay.dispatchEvent(new PointerEvent("pointerleave"));
+        await wait(220);
+        pass("bottom viewport keeps the top-aligned question active");
+
+        window.__forcedTopVisibleBubbleId = "q3000";
+        scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - 40;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(150);
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 2880", "near-bottom scroll must not advance to a merely visible adjacent question");
+        assertEqual(document.querySelector(".cqmn-item.cqmn-active").title, "Question 2880", "near-bottom list item should follow the viewport-top section");
+        window.__forcedTopVisibleBubbleId = "";
+        pass("near-bottom manual scroll keeps the viewport-top section active");
+
+        window.__forcedTopVisibleBubbleId = "q600";
+        scroller.scrollTop = 1700;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(150);
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 1600", "stale bridge top-visible id should not override scroll position");
+        assertEqual(document.querySelector(".cqmn-item.cqmn-active").title, "Question 1600", "stale bridge top-visible id should not override list active");
+        window.__forcedTopVisibleBubbleId = "";
+        pass("stale bridge top-visible id is ignored");
+
+        window.__forcedTopVisibleBubbleId = "q2880";
+        scroller.scrollTop = 2880;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(150);
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 2880", "bridge top-visible id should drive active bar");
+        assertEqual(document.querySelector(".cqmn-item.cqmn-active").title, "Question 2880", "bridge top-visible id should drive active list item");
+        window.__forcedTopVisibleBubbleId = "";
+        pass("bridge top-visible id drives active state");
+
+        overlay.dispatchEvent(new PointerEvent("pointerenter"));
+        await wait(80);
+        (await waitForItemButton("Question 3240")).click();
+        await wait(220);
+        assert(overlay.classList.contains("cqmn-open"), "clicking a WorkBuddy item should keep the expanded card open while pointer remains inside");
+        assert(scroller.scrollHeight - scroller.clientHeight >= 3240, "clicking the final question should extend the reachable scroll range");
+        assertEqual(scroller.scrollTop, 3240, "clicking the final question should place its own question at the viewport top");
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 3240", "top-aligned final question should be highlighted");
+        assertEqual(document.querySelectorAll(".cqmn-tail-spacer").length, 0, "renderer must not inject content into the virtual scroller");
+        overlay.dispatchEvent(new PointerEvent("pointerleave"));
+        await wait(220);
+        pass("click final question uses native row alignment without injected tail content");
+
+        scroller.scrollTop = 2880;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(120);
+        (await waitForItemButton("Question 3000")).click();
+        await wait(200);
+        assertEqual(scroller.scrollTop, 3000, "clicking an already visible adjacent question should still align its own top");
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 3000", "clicked adjacent question should become active only after top alignment");
+        pass("clicking a visible adjacent question still performs an exact jump");
+
+        scroller.scrollTop = 900;
+        const q20Button = await waitForItemButton("Question 20");
+        assertEqual(q20Button.dataset.bubbleId, "q20", "early question button should keep its bubble identity");
+        const duplicateQ20 = document.createElement("div");
+        duplicateQ20.className = "composer-human-ai-pair-container";
+        duplicateQ20.style.top = "900px";
+        duplicateQ20.innerHTML = '<div data-message-role="human" data-message-id="q20-later" data-message-index="99">Question 20</div>';
+        document.getElementById("content").appendChild(duplicateQ20);
+        q20Button.click();
+        await wait(1150);
+        assert(window.__bridgeRevealCalls.includes("q20"), "clicking an unmounted early question should call bridge reveal");
+        assertEqual(scroller.scrollTop, 20, "bridge reveal fallback should not stop on a later duplicate text question");
+        duplicateQ20.remove();
+        pass("click q20 falls back without matching later duplicate text");
+
+        scroller.scrollTop = 900;
+        (await waitForItemButton("Question 80")).click();
+        await wait(200);
+        assertEqual(scroller.scrollTop, 80, "clicking the top question should align exactly");
+        pass("click q80 scrolls to 80");
+
+        (await waitForItemButton("Question 1600")).click();
+        await wait(120);
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, 10, "clicking a question should not hide bars while helper refreshes");
+        await waitForScrollTop(1600, "clicking the middle question should align exactly");
+        pass("click q1600 scrolls to 1600");
+
+        (await waitForItemButton("Question 2600")).click();
+        await wait(200);
+        assertEqual(scroller.scrollTop, 2600, "clicking the bottom question should align exactly");
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 2600", "clicking the bottom question should highlight its actual location");
+        assertEqual(document.querySelector(".cqmn-item.cqmn-active").title, "Question 2600", "clicking the bottom question should highlight its actual list item");
+        pass("click q2600 highlights its actual location");
+
+        await wait(1200);
+        scroller.scrollTop = 1600;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(150);
+        assertEqual(document.querySelector(".cqmn-bar.cqmn-active").title, "Question 1600", "manual scrolling after a jump should immediately refresh the active bar");
+        assertEqual(document.querySelector(".cqmn-item.cqmn-active").title, "Question 1600", "manual scrolling after a jump should immediately refresh the active list item");
+        pass("manual scrolling replaces the clicked highlight with the current location");
+
+        await wait(150);
+        assertEqual(document.querySelectorAll(".cqmn-bar.cqmn-active").length, 1, "only one active bar");
+        pass("only one active bar");
+
+        const slowQuestion = {
+          bubbleId: "q-slow-refresh",
+          questionIndex: 10,
+          headerIndex: 20,
+          text: "Question loaded by a slow helper refresh",
+          contentHeightHint: 64,
+          scrollRatioHint: 1
+        };
+        window.__helperQuestions = [...window.__helperQuestions, slowQuestion];
+        window.__helperDelayMs = 1600;
+        const slowRow = document.createElement("div");
+        slowRow.className = "virtualized-composer-messages-row";
+        slowRow.style.transform = "translateY(3280px)";
+        slowRow.innerHTML = '<div class="composer-human-ai-pair-container"><div data-message-role="human" data-message-id="q-slow-refresh" data-message-index="10">Question loaded by a slow helper refresh</div></div>';
+        document.getElementById("content").appendChild(slowRow);
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(1300);
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, 10, "slow refresh should retain the last complete question list without flicker");
+        await waitForBarCount(11, "slow helper refresh should finish beyond the old 1.2 second timeout");
+        window.__helperDelayMs = 500;
+        slowRow.remove();
+        pass("slow helper refresh keeps existing bars stable and completes");
+
+        window.__helperComposerId = "switched-composer";
+        window.__helperDelayMs = 3500;
+        window.__helperQuestions = [
+          { bubbleId: "sw100", questionIndex: 0, headerIndex: 0, text: "Switched conversation first question", contentHeightHint: 64, scrollRatioHint: 0.25 },
+          { bubbleId: "sw200", questionIndex: 1, headerIndex: 2, text: "Switched conversation second question", contentHeightHint: 64, scrollRatioHint: 0.75 }
+        ];
+        document.getElementById("content").innerHTML = '<div class="composer-human-ai-pair-container" style="top:100px"><div data-message-role="human" data-message-id="sw100">Switched conversation first question</div></div>';
+        window.__cursorQuestionMinimapBridge = {
+          composerId: "switched-composer",
+          selectedBubbleId: "",
+          messages: window.__helperQuestions.map(({ bubbleId, questionIndex, text }) => ({ bubbleId, index: questionIndex, text })),
+          revealBubble: (bubbleId) => {
+            window.__bridgeRevealCalls.push(bubbleId);
+          },
+          getTopVisibleHumanBubbleId,
+          isWithinBottomThreshold: (threshold) => bridgeScroller.scrollHeight <= bridgeScroller.clientHeight ||
+            bridgeScroller.scrollTop >= bridgeScroller.scrollHeight - bridgeScroller.clientHeight - threshold
+        };
+        window.__cursorQuestionMinimapReceiveConversation(window.__cursorQuestionMinimapBridge);
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(160);
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, 2, "new conversation bars should render before the 3500ms helper response");
+        assertEqual(window.__cursorQuestionMinimapDebug.storage().status, "loading", "native bars should not depend on the delayed helper result");
+        await waitForBarCount(2, "switched conversation bars should appear after helper history loads");
+        pass("switching conversation renders native bars within 160ms while history loads");
+
+        window.__helperComposerId = "dense-composer";
+        window.__helperDelayMs = 500;
+        window.__helperQuestions = Array.from({ length: 48 }, (_, index) => ({
+          bubbleId: `dense-${index}`,
+          questionIndex: index,
+          headerIndex: index * 2,
+          text: `Dense conversation question ${index + 1}`,
+          contentHeightHint: 64,
+          scrollRatioHint: index / 47
+        }));
+        document.getElementById("content").innerHTML = '<div class="composer-human-ai-pair-container" style="top:100px"><div data-message-role="human" data-message-id="dense-0">Dense question 0</div></div>';
+        window.__cursorQuestionMinimapBridge = {
+          composerId: "dense-composer",
+          selectedBubbleId: "",
+          messages: window.__helperQuestions.map(({ bubbleId, questionIndex, text }) => ({ bubbleId, index: questionIndex, text })),
+          revealBubble: (bubbleId) => {
+            window.__bridgeRevealCalls.push(bubbleId);
+          },
+          getTopVisibleHumanBubbleId,
+          isWithinBottomThreshold: (threshold) => bridgeScroller.scrollHeight <= bridgeScroller.clientHeight ||
+            bridgeScroller.scrollTop >= bridgeScroller.scrollHeight - bridgeScroller.clientHeight - threshold
+        };
+        window.__cursorQuestionMinimapReceiveConversation(window.__cursorQuestionMinimapBridge);
+        window.__cursorQuestionMinimapDebug.rescan();
+        await waitForBarCount(48, "dense conversation should render all fixed-gap bars");
+        await wait(180);
+
+        const denseOverlay = document.querySelector(".cqmn-overlay");
+        const denseRail = document.querySelector(".cqmn-rail");
+        const denseBars = Array.from(document.querySelectorAll(".cqmn-bar"));
+        const denseTops = denseBars.map((bar) => Number.parseFloat(bar.style.top));
+        for (let index = 1; index < denseTops.length; index += 1) {
+          assertEqual(denseTops[index] - denseTops[index - 1], 14, `dense bar gap ${index}`);
+        }
+        assert(denseOverlay.getBoundingClientRect().height <= 200, "outer rail should cap height early and trigger scroll before filling the pane");
+        assert(denseRail.scrollHeight > denseRail.clientHeight, "bars beyond compact outer cap should use an internal rail scroll");
+
+        // Also verify a tall pane (760px) still triggers outer rail scrolling early (~200px cap) instead of filling the full height.
+        const prevScrollerHeight = scroller.style.height;
+        scroller.style.height = "760px";
+        window.dispatchEvent(new Event("resize"));
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(120);
+        assert(denseOverlay.getBoundingClientRect().height <= 202, "tall pane outer rail must remain compact (~200px) and scroll early");
+        assert(denseRail.scrollHeight > denseRail.clientHeight, "tall pane dense rail should scroll internally");
+        scroller.style.height = prevScrollerHeight;
+        window.dispatchEvent(new Event("resize"));
+        window.__cursorQuestionMinimapDebug.rescan();
+        await wait(120);
+
+        scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
+        scroller.dispatchEvent(new Event("scroll", { bubbles: true }));
+        await wait(180);
+        assertEqual(document.querySelector(".cqmn-bar"), denseBars[0], "scroll updates should reuse the first rail button");
+        const denseActiveBar = document.querySelector(".cqmn-bar.cqmn-active");
+        const denseRailRect = denseRail.getBoundingClientRect();
+        const denseActiveRect = denseActiveBar.getBoundingClientRect();
+        assert(denseRail.scrollTop > 0, "active bar near the bottom should auto-scroll the rail");
+        assert(denseActiveRect.top >= denseRailRect.top && denseActiveRect.bottom <= denseRailRect.bottom, "active bar should remain visible inside a compact scrollable rail");
+        pass("dense conversation keeps WorkBuddy 14px bar spacing in a compact early-scrolling rail");
+
+        scroller.style.display = "none";
+        window.__helperDelayMs = 3500;
+        const nativeClicks = [];
+        function retainedPane(composerId, count) {
+          const pane = document.createElement("div");
+          pane.className = "virtualized-composer-messages-scroll-container";
+          pane.style.cssText = "width:720px;height:360px;margin:40px;overflow:auto;position:relative;border:1px solid #ccc";
+          const content = document.createElement("div");
+          content.style.cssText = "position:relative;height:1000px";
+          const questions = Array.from({ length: count }, (_, index) => ({
+            bubbleId: `${composerId}-${index}`, questionIndex: index, headerIndex: index * 2,
+            text: `${composerId} question ${index + 1}`, contentHeightHint: 64, scrollRatioHint: index / Math.max(1, count - 1)
+          }));
+          content.innerHTML = questions.map((question, index) =>
+            `<div class="composer-human-ai-pair-container" style="top:${index * 200}px"><div data-message-role="human" data-message-id="${question.bubbleId}">${question.text}</div></div>`).join("");
+          pane.appendChild(content);
+          result.before(pane);
+          const bridge = {
+            composerId, messages: questions.map((question, index) => ({ bubbleId: question.bubbleId, index, text: question.text })),
+            bubbleIds: questions.map((question) => question.bubbleId), getScrollElement: () => pane,
+            revealBubble: (bubbleId) => nativeClicks.push([composerId, bubbleId]),
+            scrollBubbleToStart: (bubbleId) => {
+              nativeClicks.push([composerId, bubbleId]);
+              pane.scrollTop = questions.findIndex((question) => question.bubbleId === bubbleId) * 200;
+              return true;
+            }
+          };
+          return { pane, bridge, questions };
+        }
+        const retainedA = retainedPane("retained-A", 1);
+        const retainedB = retainedPane("retained-B", 2);
+        const retainedEmpty = retainedPane("retained-empty", 0);
+        retainedB.pane.classList.add("retained-pane-hidden");
+        retainedEmpty.pane.classList.add("retained-pane-hidden");
+        window.__cursorQuestionMinimapBridges = new Set([retainedA.bridge, retainedB.bridge, retainedEmpty.bridge]);
+        // Deliberately keep the old global unchanged across every tab switch.
+        window.__cursorQuestionMinimapBridge = retainedA.bridge;
+        window.__helperComposerId = retainedA.bridge.composerId;
+        window.__helperQuestions = retainedA.questions;
+        await wait(160);
+        assertEqual(window.__cursorQuestionMinimapDebug.bridge().composerId, "retained-A", "first cached pane should be selected");
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, 1, "only first pane questions should render");
+
+        window.__helperComposerId = retainedB.bridge.composerId;
+        window.__helperQuestions = retainedB.questions;
+        retainedA.pane.classList.add("retained-pane-hidden");
+        retainedB.pane.classList.remove("retained-pane-hidden");
+        await wait(160);
+        assertEqual(window.__cursorQuestionMinimapBridge, retainedA.bridge, "fixture must retain the stale first global bridge");
+        assertEqual(window.__cursorQuestionMinimapDebug.bridge().composerId, "retained-B", "class-only tab switch selects visible native owner");
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, 2, "second pane bars render before helper without stale first pane content");
+        assert(Array.from(document.querySelectorAll(".cqmn-bar")).every((bar) => bar.title.startsWith("retained-B")), "all visible bars belong to second pane");
+        document.querySelector(".cqmn-overlay").dispatchEvent(new PointerEvent("pointerenter"));
+        itemButton("retained-B question 2").click();
+        await wait(200);
+        assertEqual(retainedB.pane.scrollTop, 200, "click navigation must use the newly visible owner");
+        assert(nativeClicks.some(([id, bubbleId]) => id === "retained-B" && bubbleId === "retained-B-1"), "native click calls belong to B, not stale A");
+
+        window.__helperComposerId = retainedA.bridge.composerId;
+        window.__helperQuestions = retainedA.questions;
+        retainedB.pane.classList.add("retained-pane-hidden");
+        retainedA.pane.classList.remove("retained-pane-hidden");
+        await wait(160);
+        assertEqual(window.__cursorQuestionMinimapDebug.bridge().composerId, "retained-A", "switching back reselects original pane");
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, 1, "returning to A drops all B bars");
+        assertEqual(document.querySelector(".cqmn-bar").title, "retained-A question 1", "returning pane owns its question text");
+
+        window.__helperComposerId = retainedEmpty.bridge.composerId;
+        window.__helperQuestions = [];
+        retainedA.pane.classList.add("retained-pane-hidden");
+        retainedEmpty.pane.classList.remove("retained-pane-hidden");
+        await wait(160);
+        assertEqual(window.__cursorQuestionMinimapDebug.bridge().composerId, "retained-empty", "empty visible pane still changes conversation identity");
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, 0, "empty conversation must not retain prior pane bars");
+        retainedEmpty.pane.remove();
+        await wait(160);
+        assertEqual(window.__cursorQuestionMinimapDebug.bridge().composerId, undefined, "disconnected owners cannot remain current");
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, 0);
+        pass("cached pane A/B/A and empty switches refresh within 160ms with stale global bridge; clicks use the visible native owner");
+
+        retainedA.pane.remove();
+        retainedB.pane.remove();
+        const keepA = retainedPane("keep-alive-A", 8);
+        const keepB = retainedPane("keep-alive-B", 2);
+        function keepAliveHost(entry) {
+          const host = document.createElement("section");
+          host.style.cssText = "position:fixed;top:40px;left:40px;width:722px;height:362px;background:white";
+          entry.pane.style.margin = "0";
+          entry.pane.before(host);
+          host.appendChild(entry.pane);
+          return host;
+        }
+        const keepAHost = keepAliveHost(keepA);
+        const keepBHost = keepAliveHost(keepB);
+        keepBHost.setAttribute("data-keep-alive-hidden", "");
+        window.__cursorQuestionMinimapBridges = new Set([keepA.bridge, keepB.bridge]);
+        window.__cursorQuestionMinimapBridge = keepA.bridge;
+        window.__helperComposerId = keepA.bridge.composerId;
+        window.__helperQuestions = keepA.questions;
+        await wait(160);
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, 8, "initial overlapping pane should show A");
+        const beforeRect = keepB.pane.getBoundingClientRect();
+        assert(beforeRect.width > 0 && beforeRect.height > 0, "hidden keep-alive pane must retain real geometry in this regression");
+        assertEqual(beforeRect.top, keepA.pane.getBoundingClientRect().top, "keep-alive panes must overlap like the real Cursor logs");
+        window.__helperComposerId = keepB.bridge.composerId;
+        window.__helperQuestions = keepB.questions;
+        keepAHost.setAttribute("data-keep-alive-hidden", "");
+        keepBHost.removeAttribute("data-keep-alive-hidden");
+        await wait(160);
+        assertEqual(window.__cursorQuestionMinimapDebug.bridge().composerId, "keep-alive-B", "attribute-only keep-alive switch must select B despite A retaining more mounted questions");
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, 2, "old keep-alive pane must not keep its eight bars");
+        assert(Array.from(document.querySelectorAll(".cqmn-bar")).every((bar) => bar.title.startsWith("keep-alive-B")), "hidden A text cannot enter the B rail");
+
+        // Also cover the actual DOM/SQLite fallback when a native bridge is unavailable.
+        window.__cursorQuestionMinimapBridges.clear();
+        window.__cursorQuestionMinimapBridge = { composerId: "keep-alive-A", messages: keepA.bridge.messages };
+        window.__helperDelayMs = 100;
+        keepBHost.style.outline = "1px solid transparent";
+        await wait(500);
+        assertEqual(window.__cursorQuestionMinimapDebug.storage().composerId, "keep-alive-B", "DOM helper fallback must resolve only active B bubble IDs");
+        assertEqual(document.querySelectorAll(".cqmn-bar").length, 2, "fallback must merge history into B only");
+        assert(window.__cursorQuestionMinimapDebug.dump().every((record) => record.items.every((item) => item.bubbleId.startsWith("keep-alive-B"))), "hidden panels cannot be recreated and filled with current history on every observer frame");
+        pass("Cursor keep-alive-hidden ancestor switch with overlapping positive rectangles selects active pane and isolates DOM/SQLite fallback");
+
+        const answer = document.createElement("div");
+        answer.dataset.messageRole = "assistant";
+        answer.textContent = "stream";
+        keepB.pane.appendChild(answer);
+        await wait(250);
+        let questionScans = 0;
+        const queryAll = document.querySelectorAll;
+        document.querySelectorAll = function(selector) {
+          if (selector.includes("data-message-role")) questionScans++;
+          return queryAll.call(this, selector);
+        };
+        try {
+          for (let i = 0; i < 4; i++) {
+            answer.firstChild.appendData(" token");
+            await wait(40);
+          }
+          assertEqual(questionScans, 0, "streaming assistant text should not rescan questions");
+        } finally { document.querySelectorAll = queryAll; }
+        pass("streaming replies update geometry without rescanning the transcript");
+
+        const debug = window.__cursorQuestionMinimapDebug;
+        assertEqual(debug.diagnostics().entries.length, 0, "normal scrolling and conversation switches must not record geometry");
+        debug.setDiagnosticsEnabled(true);
+        await wait(80);
+        assert(debug.diagnostics().entries.length > 0, "manual diagnostics should capture a layout trace");
+        debug.setDiagnosticsEnabled(false);
+        assertEqual(debug.diagnostics().queuedCount, 0, "stopping diagnostics should release the pending queue");
+        pass("layout diagnostics are opt-in and can be stopped");
+        result.textContent = `${lines.join("\n")}\nAll browser backtests passed.`;
+        document.title = "PASS";
+      } catch (error) {
+        result.textContent = `${lines.join("\n")}\nFAIL ${error.message}`;
+        document.title = "FAIL";
+      }
+    }
+
+    window.addEventListener("load", run);
+  </script>
+</body>
+</html>
