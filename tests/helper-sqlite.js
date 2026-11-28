@@ -172,8 +172,8 @@ async function main() {
   }
   console.log("PASS HTTP API contract and driver identity");
 
-  // 6. Real child-process DLL audit on Windows: assert zero Cursor install-dir modules loaded.
-  if (process.platform === "win32") {
+  // 6. Real child-process DLL/dylib audit on Windows and macOS: assert zero Cursor install-dir modules loaded.
+  if (process.platform === "win32" || process.platform === "darwin") {
     const configPath = path.join(dir, "helper-config.json");
     const probeServer = http.createServer();
     await new Promise((resolve) => probeServer.listen(0, "127.0.0.1", resolve));
@@ -208,14 +208,16 @@ async function main() {
       assert.equal(qRes.status, 200);
       assert.equal(qRes.body.questions.length, 3);
 
-      const modulesText = execFileSync("powershell.exe", [
-        "-NoProfile", "-NonInteractive", "-Command",
-        `(Get-Process -Id ${child.pid}).Modules.FileName -join "\`n"`,
-      ], { encoding: "utf8", windowsHide: true });
-      assert.doesNotMatch(modulesText, /vscode-sqlite3\.node|D:\\cursor\\|Programs\\Cursor\\/i,
+      const modulesText = process.platform === "win32"
+        ? execFileSync("powershell.exe", [
+          "-NoProfile", "-NonInteractive", "-Command",
+          `(Get-Process -Id ${child.pid}).Modules.FileName -join "\`n"`,
+        ], { encoding: "utf8", windowsHide: true })
+        : execFileSync("lsof", ["-p", String(child.pid)], { encoding: "utf8" });
+      assert.doesNotMatch(modulesText, /vscode-sqlite3\.node|D:\\cursor\\|Programs\\Cursor\\|Cursor\.app/i,
         "running helper process mapped a module inside Cursor's install directory:\n" + modulesText);
       assert.equal(stderr.trim(), "", "helper stderr should be clean without warnings");
-      console.log("PASS live helper process maps zero DLLs from Cursor's install directory");
+      console.log(`PASS live helper process maps zero native modules from Cursor's install directory (${process.platform})`);
     } finally {
       if (child.exitCode === null) {
         child.kill();

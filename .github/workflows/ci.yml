@@ -8,7 +8,11 @@ on:
 
 jobs:
   test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,21 +30,30 @@ jobs:
       - name: Run Python SQLite helper tests
         run: python -m unittest tests.test_helper_sqlite -v
 
-      - name: Run Node built-in node:sqlite helper & zero-DLL-lock tests
-        run: node --disable-warning=ExperimentalWarning .\tests\helper-sqlite.js
+      - name: Run Node built-in node:sqlite helper & zero-native-lock tests
+        run: node --disable-warning=ExperimentalWarning ./tests/helper-sqlite.js
+
+      - name: Run cross-platform patcher tests
+        run: node ./tests/patch-workbench.js
 
       - name: Run update guardian & updater-quiescence tests
-        run: node .\tests\maintenance.js
+        run: node ./tests/maintenance.js
 
       - name: Run coordinate, storage, and conversation-switch backtests
         run: |
-          node .\backtest-coordinate.js
-          node .\backtest-storage-source.js
-          node .\tests\conversation-switch.js
+          node ./backtest-coordinate.js
+          node ./backtest-storage-source.js
+          node ./tests/conversation-switch.js
 
-      - name: Run PowerShell install/uninstall smoke tests
+      - name: Run Windows PowerShell install/uninstall smoke tests
+        if: runner.os == 'Windows'
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\install-smoke.ps1
 
-      - name: Run headless Edge browser regression
-        run: node .\tests\run-browser.cjs
+      - name: Run macOS shell install/repair/uninstall smoke tests
+        if: runner.os == 'macOS'
+        shell: bash
+        run: bash ./tests/install-smoke.sh
+
+      - name: Run headless browser regression (Edge on Windows / Chrome on macOS)
+        run: node ./tests/run-browser.cjs

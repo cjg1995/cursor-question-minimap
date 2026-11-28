@@ -15,8 +15,8 @@ body:
   - type: input
     id: runtime
     attributes:
-      label: Windows & Node.js / Python Version
-      placeholder: "Windows 11, Node v22.20.0"
+      label: OS & Node.js / Python Version
+      placeholder: "macOS 15 (arm64) / Windows 11, Node v22.20.0"
     validations:
       required: true
 

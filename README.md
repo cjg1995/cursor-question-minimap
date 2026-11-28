@@ -5,9 +5,9 @@
 **A ChatGPT-style floating question minimap, instant searchable outline, and virtualized-history jumper built natively inside Cursor IDE's Agent / Composer panel.**
 
 [![CI](https://github.com/cjg1995/cursor-question-minimap/actions/workflows/ci.yml/badge.svg)](https://github.com/cjg1995/cursor-question-minimap/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-v0.5.28-blue.svg)](https://github.com/cjg1995/cursor-question-minimap/releases)
+[![Version](https://img.shields.io/badge/version-v0.6.0-blue.svg)](https://github.com/cjg1995/cursor-question-minimap/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![Platform: Windows](https://img.shields.io/badge/Platform-Windows-0078D6.svg)](#requirements)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-0078D6.svg)](#requirements)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-Zero-brightgreen.svg)](#how-it-works)
 
 **English** · [简体中文](./README.zh-CN.md)
@@ -60,24 +60,39 @@ Type in the popover header to filter long conversations immediately with highlig
 - **Full Virtualized History via Read-Only SQLite**: Reads Cursor's local `state.vscdb` (`cursorDiskKV`) in read-only batches of 32, merging unmounted historical prompts without ever scrolling on startup.
 - **Exact Jump + Bounded Seek Fallback**: Uses Cursor's native `revealBubble` / virtual-row navigation when a bridge adapter matches, and gracefully falls back to a calibrated bounded binary-search seek on newer Cursor builds.
 - **Multi-Tab & Keep-Alive Aware**: Honors `[data-keep-alive-hidden]` so inactive retained Agent tabs never hijack the active minimap or scroller.
-- **Zero-Lock Updates (No Windows Error 5)**: Uses Node.js built-in **`node:sqlite`** (or Python stdlib `sqlite3` fallback) — **never loads DLLs from Cursor's install directory**, so Cursor's Inno Setup in-app updater never fails with `DeleteFile Error 5` on `vscode-sqlite3.node`.
-- **Update-Safe Auto-Repair Guardian**: Automatically detects active Cursor updaters (`CodeSetup-*`, `CursorSetup-*`, `inno_updater`, `is-*.tmp`), pauses completely until the update settles, and restores the minimap without killing or restarting Cursor.
-- **Zero External Dependencies**: Pure JavaScript, PowerShell, Node built-in `node:sqlite`, and optional Python stdlib `sqlite3`. No `npm install` required.
+- **Zero-Lock Updates (Windows & macOS)**: Uses Node.js built-in **`node:sqlite`** (or Python stdlib `sqlite3` fallback) — **never loads native binaries from Cursor's install directory**, so Windows Inno Setup updates never fail with `DeleteFile Error 5` on `vscode-sqlite3.node` and macOS `Cursor.app` updates never hit open handles.
+- **Update-Safe Auto-Repair Guardian**: Automatically detects active Cursor updaters (`CodeSetup-*`, `CursorSetup-*`, `inno_updater`, `is-*.tmp` on Windows; Squirrel.Mac `ShipIt` / `Cursor.app.tmp` on macOS), pauses completely until the update settles, and restores the minimap without killing or restarting Cursor.
+- **Zero External Dependencies**: Pure JavaScript, Node built-in `node:sqlite`, native shell/PowerShell scripts, and optional Python stdlib `sqlite3`. No `npm install` required.
 
 ---
 
 ## Requirements
 
-- **OS**: Windows 10 / 11 (Cursor User or System install, auto-discovered via running process, Windows Uninstall registry, or standard paths)
+- **OS**:
+  - **macOS** (Apple Silicon & Intel — auto-discovers `/Applications/Cursor.app`, `~/Applications/Cursor.app`, or running `Cursor.app`; registers user `launchd` LaunchAgents with `RunAtLoad` + `KeepAlive`)
+  - **Windows 10 / 11** (User or System install — auto-discovered via running process, Windows Uninstall registry, or standard paths; registers sign-in auto-start + 5-minute watchdog)
 - **Runtime**:
-  - **Node.js >= 22.5** (recommended — uses statically built-in `node:sqlite` for both helper and update guardian)
+  - **Node.js >= 22.5** (recommended — uses statically built-in `node:sqlite` for both helper and update guardian; on macOS: `brew install node`)
   - Or **Node.js** + **Python 3.10+** (automatically falls back to Python's stdlib `sqlite3` when Node lacks `node:sqlite`)
 
 ---
 
 ## Quick Start
 
-### 1. Clone & Install
+### macOS
+
+```bash
+git clone https://github.com/cjg1995/cursor-question-minimap.git
+cd cursor-question-minimap
+./install.sh
+```
+
+Restart Cursor once.
+
+- **Manual repair (optional)**: `./repair.sh`
+- **Clean uninstall**: `./uninstall.sh` (stops & removes `~/Library/LaunchAgents/com.cursor-question-minimap.*.plist`, stops the helper, and restores `Cursor.app`)
+
+### Windows
 
 ```powershell
 git clone https://github.com/cjg1995/cursor-question-minimap.git
@@ -85,25 +100,12 @@ cd cursor-question-minimap
 .\install.ps1
 ```
 
-> Keep the cloned folder in place — the background helper and update guardian run directly from this directory.
+Restart Cursor once.
 
-### 2. Restart Cursor
+- **One-click manual repair (optional)**: Double-click **`repair-minimap.cmd`** (or `修复 Cursor 横杆.cmd`), or run `.\repair.ps1`.
+- **Clean uninstall**: `.\uninstall.ps1` (disables & stops guardian and helper, removes auto-start + watchdog task, and restores `workbench.html` and `workbench.desktop.main.js`).
 
-Restart Cursor once (or run `Developer: Reload Window` if already patched) and open any Agent / Composer conversation. The compact marker rail will appear automatically on the right side of the Agent panel.
-
-### One-Click Manual Repair (Optional)
-
-Automatic repair handles routine Cursor updates on its own. If you ever want to manually re-verify or repair:
-
-- Double-click **`repair-minimap.cmd`** (or `修复 Cursor 横杆.cmd`), or run `.\repair.ps1`.
-
-### Clean Uninstall
-
-```powershell
-.\uninstall.ps1
-```
-
-This disables and stops the update guardian, stops the local SQLite helper, removes Windows sign-in auto-start and the 5-minute watchdog task, removes injected files/scripts, and restores `workbench.html` and `workbench.desktop.main.js`. Restart Cursor to finish unloading.
+> Keep the cloned folder in place on both platforms — the background helper and update guardian run directly from this directory.
 
 ---
 
@@ -123,12 +125,12 @@ flowchart LR
         API["Token-Authenticated HTTP API\n(Node built-in node:sqlite / Python sqlite3)"]
     end
 
-    subgraph Storage["Cursor User Data (%APPDATA%)"]
+    subgraph Storage["Cursor User Data (%APPDATA% / ~/Library/Application Support)"]
         DB[("state.vscdb\n(Read-Only)")]
     end
 
     subgraph Guardian["Autonomous Update Guardian"]
-        Watch["cursor-question-minimap-maintenance.js\nPauses during CodeSetup / is-*.tmp\nAuto-restores after update settles"]
+        Watch["cursor-question-minimap-maintenance.js\nPauses during CodeSetup / ShipIt\nAuto-restores after update settles"]
     end
 
     UI <-->|"GET /questions\nPOST /questions-for-visible-bubbles"| API
@@ -159,20 +161,22 @@ flowchart LR
 ## Custom Install Paths & Advanced Options
 
 Cursor is discovered automatically from:
-1. Running `Cursor.exe` process path
-2. Windows Uninstall Registry (`HKCU` / `HKLM`)
-3. `%LOCALAPPDATA%\Programs\Cursor` and `%ProgramFiles%\Cursor`
+- **macOS**: Running `Cursor.app` process → `/Applications/Cursor.app` → `~/Applications/Cursor.app`
+- **Windows**: Running `Cursor.exe` process → Windows Uninstall Registry (`HKCU` / `HKLM`) → `%LOCALAPPDATA%\Programs\Cursor` / `%ProgramFiles%\Cursor`
 
 You can also target an explicit directory or skip persistent background services:
 
+```bash
+# macOS: custom Cursor.app path or skip LaunchAgents
+./install.sh --target "/Applications/Cursor.app"
+./install.sh --skip-autostart
+./stop-maintenance.sh --disable
+```
+
 ```powershell
-# Custom Cursor workbench directory
+# Windows: custom Cursor workbench directory or skip auto-start / watchdog
 .\install.ps1 -TargetDir "D:\Tools\Cursor\resources\app\out\vs\code\electron-sandbox\workbench"
-
-# Install without sign-in auto-start / watchdog
 .\install.ps1 -SkipAutoStart
-
-# Temporarily disable automatic update repair
 .\stop-maintenance.ps1 -Disable
 ```
 
@@ -186,17 +190,21 @@ Layout diagnostics are **off by default**. To investigate layout/positioning edg
 
 ## Testing
 
-Run the full automated test suite locally:
+Verified continuously in GitHub Actions on both **`windows-latest`** and **`macos-latest`**:
 
-```powershell
+```bash
 python -m unittest tests.test_helper_sqlite -v
-node --disable-warning=ExperimentalWarning .\tests\helper-sqlite.js
-node .\tests\maintenance.js
-node .\backtest-coordinate.js
-node .\backtest-storage-source.js
-node .\tests\conversation-switch.js
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\install-smoke.ps1
-node .\tests\run-browser.cjs
+node --disable-warning=ExperimentalWarning ./tests/helper-sqlite.js
+node ./tests/patch-workbench.js
+node ./tests/maintenance.js
+node ./backtest-coordinate.js
+node ./backtest-storage-source.js
+node ./tests/conversation-switch.js
+node ./tests/run-browser.cjs
+
+# Platform install smoke tests
+bash ./tests/install-smoke.sh                                              # macOS
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\install-smoke.ps1  # Windows
 ```
 
 ---
@@ -206,13 +214,13 @@ node .\tests\run-browser.cjs
 <details>
 <summary><strong>Will Cursor show a "Your Cursor installation appears to be corrupt" banner?</strong></summary>
 
-Modifying `workbench.html` is an unsupported local customization (just like VS Code's *Custom CSS and JS Loader*). If Cursor displays a checksum notice, you can dismiss it with the gear icon → *Don't Show Again*, or revert cleanly anytime with `.\uninstall.ps1`.
+Modifying `workbench.html` is an unsupported local customization (just like VS Code's *Custom CSS and JS Loader*). If Cursor displays a checksum notice, you can dismiss it with the gear icon → *Don't Show Again*, or revert cleanly anytime with `./uninstall.sh` (macOS) / `.\uninstall.ps1` (Windows). On macOS, the installer intentionally does **not** ad-hoc re-sign `Cursor.app` so your macOS Keychain credentials and Squirrel.Mac updates keep working intact.
 </details>
 
 <details>
 <summary><strong>Will this break Cursor's in-app updates?</strong></summary>
 
-No. The SQLite helper uses Node's built-in `node:sqlite` (zero DLLs loaded from Cursor's install directory), and the update guardian automatically pauses whenever `CodeSetup-*` / `inno_updater` or Inno Setup `is-*.tmp` files are active, resuming only after the installer exits.
+No. The SQLite helper uses Node's built-in `node:sqlite` (zero native modules loaded from Cursor's install directory), and the update guardian automatically pauses whenever `CodeSetup-*` / `inno_updater` / `is-*.tmp` (Windows) or `ShipIt` / `Cursor.app.tmp` (macOS) are active, resuming only after the updater exits.
 </details>
 
 <details>

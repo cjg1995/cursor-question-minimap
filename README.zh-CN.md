@@ -5,9 +5,9 @@
 **专为 Cursor IDE Agent / Composer 对话面板打造的 ChatGPT 风格悬浮提问横杆（Minimap）、实时搜索大纲与虚拟滚动全历史跳转插件。**
 
 [![CI](https://github.com/cjg1995/cursor-question-minimap/actions/workflows/ci.yml/badge.svg)](https://github.com/cjg1995/cursor-question-minimap/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-v0.5.28-blue.svg)](https://github.com/cjg1995/cursor-question-minimap/releases)
+[![Version](https://img.shields.io/badge/version-v0.6.0-blue.svg)](https://github.com/cjg1995/cursor-question-minimap/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
-[![Platform: Windows](https://img.shields.io/badge/Platform-Windows-0078D6.svg)](#环境要求)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-0078D6.svg)](#环境要求)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-零第三方依赖-brightgreen.svg)](#工作原理)
 
 [English](./README.md) · **简体中文**
@@ -60,24 +60,39 @@
 - **只读 SQLite 全量历史补全**：以只读模式分批（每批 32 条）读取 Cursor 本地 `state.vscdb`（`cursorDiskKV`），启动不自动滚动，历史提问立即可见。
 - **原生精准定位 + 有界二分回退**：匹配已知版本时直接调用 Cursor 原生 `revealBubble` / 虚拟行定位；遇到全新版本时自动安全降级为有界二分滚动定位，不强改未知源码。
 - **多标签 Keep-Alive 隔离**：严格识别 `[data-keep-alive-hidden]`，后台缓存的旧对话标签绝不干扰当前窗口的横杆与高亮。
-- **零锁死设计（彻底告别更新 Error 5）**：后端 Helper 使用 Node.js 原生内置 **`node:sqlite`**（旧版 Node 自动回退 Python 标准库 `sqlite3`），**绝不加载 Cursor 安装目录内的任何 DLL / `.node`**，从根源避免 Windows 更新替换 `vscode-sqlite3.node` 时出现 `DeleteFile 错误代码 5`。
-- **更新自动静默让路 & 事后无感修复**：独立守护进程检测到 `CodeSetup-*` / `CursorSetup-*` / `inno_updater` 或 Inno Setup 临时文件 `is-*.tmp` 时自动暂停（`waiting-for-updater`），待更新器完全退出并静默 2 秒后再自动恢复横杆，全程不重启、不强杀 Cursor。
-- **零第三方依赖**：纯原生 JS + PowerShell + Node 内置 `node:sqlite`（可选 Python 标准库 `sqlite3`），无需 `npm install` 或 `pip install`。
+- **零锁死设计（Windows & macOS 均不卡更新）**：后端 Helper 使用 Node.js 原生内置 **`node:sqlite`**（旧版 Node 自动回退 Python 标准库 `sqlite3`），**绝不加载 Cursor 安装目录内的任何原生二进制**，Windows 告别更新替换 `vscode-sqlite3.node` 报 Error 5，macOS 也不占用 `Cursor.app` 句柄。
+- **更新自动静默让路 & 事后无感修复**：独立守护进程检测到 Windows `CodeSetup-*` / `inno_updater` / `is-*.tmp` 或 macOS Squirrel.Mac `ShipIt` / `Cursor.app.tmp` 时自动暂停（`waiting-for-updater`），待更新器完全退出并静默 2 秒后再自动恢复横杆，全程不重启、不强杀 Cursor。
+- **零第三方依赖**：纯原生 JS + Shell / PowerShell + Node 内置 `node:sqlite`（可选 Python 标准库 `sqlite3`），无需 `npm install` 或 `pip install`。
 
 ---
 
 ## 环境要求
 
-- **操作系统**：Windows 10 / 11（自动通过运行中进程、Windows 卸载注册表及默认目录发现 Cursor，支持自定义盘符安装）
+- **操作系统**：
+  - **macOS**（Apple Silicon 与 Intel 均支持，自动探测 `/Applications/Cursor.app`、`~/Applications/Cursor.app` 及运行中进程；通过原生 `launchd` LaunchAgents 实现开机自启与崩溃自动拉起）
+  - **Windows 10 / 11**（自动通过运行中进程、Windows 卸载注册表及默认目录发现 Cursor，支持自定义盘符安装）
 - **运行环境**：
-  - **Node.js >= 22.5**（推荐，直接使用静态内嵌的 `node:sqlite`，同时驱动 Helper 与更新守护进程）
+  - **Node.js >= 22.5**（推荐，直接使用静态内嵌的 `node:sqlite`，同时驱动 Helper 与更新守护进程；macOS 可用 `brew install node`）
   - 或 **Node.js** + **Python 3.10+**（当 Node 版本低于 22.5 时自动回退到 Python 标准库 `sqlite3`）
 
 ---
 
 ## 快速开始
 
-### 1. 克隆并安装
+### macOS
+
+```bash
+git clone https://github.com/cjg1995/cursor-question-minimap.git
+cd cursor-question-minimap
+./install.sh
+```
+
+重启 Cursor 一次即可生效。
+
+- **手动修复（备用）**：`./repair.sh`
+- **一键干净卸载**：`./uninstall.sh`（自动卸载 `~/Library/LaunchAgents/com.cursor-question-minimap.*.plist`、停止后台服务并完整还原 `Cursor.app`）
+
+### Windows
 
 ```powershell
 git clone https://github.com/cjg1995/cursor-question-minimap.git
@@ -85,23 +100,12 @@ cd cursor-question-minimap
 .\install.ps1
 ```
 
-> 请保持克隆目录位置不变：后台 SQLite Helper 与更新守护进程会直接从该目录运行并引用源文件。
+重启 Cursor 一次即可生效。
 
-### 2. 重启 Cursor
+- **一键手动修复（备用）**：双击 **`修复 Cursor 横杆.cmd`**（或 **`repair-minimap.cmd`**），或运行 `.\repair.ps1`。
+- **一键干净卸载**：`.\uninstall.ps1`（禁用并停止守护进程与 Helper、清理开机自启与 5 分钟看门狗计划任务，完整还原 `workbench.html` 与 `workbench.desktop.main.js`）。
 
-重启 Cursor 一次，打开任意 Agent / Composer 对话，右侧就会自动出现提问横杆。
-
-### 一键手动修复（备用）
-
-日常更新会由守护进程自动恢复；如需手动检查并一键修复，可直接双击 **`修复 Cursor 横杆.cmd`**（或 **`repair-minimap.cmd`**），或在终端执行 `.\repair.ps1`。
-
-### 一键干净卸载
-
-```powershell
-.\uninstall.ps1
-```
-
-卸载脚本会先禁用并停止守护进程、停止本地 Helper、清理开机自启与 5 分钟看门狗计划任务，再完整还原 `workbench.html` 与 `workbench.desktop.main.js`。重启 Cursor 即可彻底卸载。
+> 两个系统都请保持克隆目录位置不变：后台 SQLite Helper 与更新守护进程会直接从该目录运行并引用源文件。
 
 ---
 
@@ -147,14 +151,17 @@ flowchart LR
 
 ## 常用参数与进阶用法
 
+```bash
+# macOS 自定义 Cursor.app 路径 / 跳过 LaunchAgents / 临时停用守护进程
+./install.sh --target "/Applications/Cursor.app"
+./install.sh --skip-autostart
+./stop-maintenance.sh --disable
+```
+
 ```powershell
-# 手动指定自定义 Cursor workbench 路径
+# Windows 手动指定自定义 Cursor workbench 路径 / 跳过自启 / 临时停用守护进程
 .\install.ps1 -TargetDir "D:\Tools\Cursor\resources\app\out\vs\code\electron-sandbox\workbench"
-
-# 仅注入本次，不注册开机自启与看门狗
 .\install.ps1 -SkipAutoStart
-
-# 临时停用自动更新守护进程
 .\stop-maintenance.ps1 -Disable
 ```
 
@@ -162,17 +169,21 @@ flowchart LR
 
 ## 自动化测试
 
-项目零外部依赖，可在本地运行全套自动化测试：
+GitHub Actions 在 **`windows-latest`** 与 **`macos-latest`** 双平台持续验证全套测试：
 
-```powershell
+```bash
 python -m unittest tests.test_helper_sqlite -v
-node --disable-warning=ExperimentalWarning .\tests\helper-sqlite.js
-node .\tests\maintenance.js
-node .\backtest-coordinate.js
-node .\backtest-storage-source.js
-node .\tests\conversation-switch.js
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\install-smoke.ps1
-node .\tests\run-browser.cjs
+node --disable-warning=ExperimentalWarning ./tests/helper-sqlite.js
+node ./tests/patch-workbench.js
+node ./tests/maintenance.js
+node ./backtest-coordinate.js
+node ./backtest-storage-source.js
+node ./tests/conversation-switch.js
+node ./tests/run-browser.cjs
+
+# 各平台安装回归测试
+bash ./tests/install-smoke.sh                                                  # macOS
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\install-smoke.ps1  # Windows
 ```
 
 ---
@@ -192,9 +203,9 @@ node .\tests\run-browser.cjs
 </details>
 
 <details>
-<summary><strong>出现“Cursor 安装似乎已损坏”提示怎么办？</strong></summary>
+<summary><strong>出现“Cursor 安装似乎已损坏”提示怎么办？macOS 需要重新签名吗？</strong></summary>
 
-这与 VS Code 的 *Custom CSS and JS Loader* 同理，属于修改 `workbench.html` 后的内置校验提示。点击提示右上角齿轮选择不再提示即可，随时可通过 `.\uninstall.ps1` 一键还原。
+这与 VS Code 的 *Custom CSS and JS Loader* 同理，属于修改 `workbench.html` 后的内置校验提示。点击提示右上角齿轮选择不再提示即可，随时可通过 `./uninstall.sh`（macOS）或 `.\uninstall.ps1`（Windows）一键还原。macOS 安装脚本刻意**不会**对 `Cursor.app` 做 ad-hoc 重签名，以保留原生 Keychain 登录凭据和 Squirrel.Mac 自动更新能力。
 </details>
 
 ---

@@ -1,4 +1,4 @@
-// Standalone browser regression using installed Edge; no personal browser profile.
+// Standalone browser regression using installed Edge/Chrome; no personal browser profile.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -6,9 +6,29 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+function resolveBrowserExecutable() {
+  if (process.env.CQMN_BROWSER) return process.env.CQMN_BROWSER;
+  const candidates = process.platform === 'win32'
+    ? [
+      'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+      'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+      'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    ]
+    : process.platform === 'darwin'
+      ? [
+        '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+        '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+        '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      ]
+      : ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/microsoft-edge'];
+  const found = candidates.find(p => fs.existsSync(p));
+  if (!found) throw new Error('No supported Chromium/Edge/Chrome executable found; set CQMN_BROWSER.');
+  return found;
+}
+
 (async () => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'cqmn-browser-'));
-  const edge = process.env.CQMN_BROWSER || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+  const edge = resolveBrowserExecutable();
   const browser = spawn(edge, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     '--remote-debugging-port=0', '--window-size=1280,900', '--user-data-dir=' + profile, 'about:blank'],
     { windowsHide: true, stdio: 'ignore' });

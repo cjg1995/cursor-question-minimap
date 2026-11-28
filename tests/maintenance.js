@@ -18,13 +18,13 @@ function fixture({ realInstaller = false, unknownBridge = false, fail = false, i
   let now = Date.now();
   let calls = 0;
   if (realInstaller) {
-    for (const name of ["cursor-question-minimap.js", "install.ps1", "bridge-cursor-3.22.ps1", "maintenance-common.ps1", "cursor-question-minimap-maintenance.js"]) {
+    for (const name of ["cursor-question-minimap.js", "install.ps1", "patch-workbench.js", "bridge-cursor-3.22.ps1", "maintenance-common.ps1", "cursor-question-minimap-maintenance.js"]) {
       write(path.join(sourceRoot, name), fs.readFileSync(path.join(repo, name)));
     }
     write(path.join(sourceRoot, "helper-config.json"), JSON.stringify({ host: "127.0.0.1", port: 38457, token: "fixture-token" }));
   } else {
     write(path.join(sourceRoot, "cursor-question-minimap.js"), 'console.log("fixture-renderer-1");');
-    for (const name of ["install.ps1", "bridge-cursor-3.22.ps1", "maintenance-common.ps1"]) write(path.join(sourceRoot, name), "fixture");
+    for (const name of ["install.ps1", "patch-workbench.js", "bridge-cursor-3.22.ps1", "maintenance-common.ps1"]) write(path.join(sourceRoot, name), "fixture");
     write(path.join(sourceRoot, "helper-config.json"), JSON.stringify({ host: "127.0.0.1", port: 38457, token: "fixture-token-not-a-real-secret" }));
   }
   const originalMain = unknownBridge ? "const completelyNewCursorImplementation = true;" : 'const fixture={revealBubble:Yt=>{a({selectedBubbleId:Yt}),Oe(Yt)},onFirstMessageRendered:()=>{}};';
@@ -104,7 +104,7 @@ async function main() {
   {
     const f = fixture({ unknownBridge: true });
     const alias = path.join(f.root, "Alias");
-    fs.symlinkSync(path.join(f.root, "Cursor"), alias, "junction");
+    fs.symlinkSync(path.join(f.root, "Cursor"), alias, process.platform === "win32" ? "junction" : "dir");
     f.settings.targetDirs.push(path.join(alias, path.relative(path.join(f.root, "Cursor"), f.target)));
     write(f.configPath, JSON.stringify(f.settings));
     await f.settle();
@@ -178,6 +178,23 @@ async function main() {
     assert.equal(f.calls, 1);
     assert.equal(f.status.status, "healthy");
     console.log("PASS active updater process pauses guardian and aborts late races");
+  }
+  {
+    // macOS Cursor.app bundle root resolution and Squirrel.Mac staging detection.
+    const macRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cqmn-maintenance-"));
+    roots.push(macRoot);
+    const macApp = path.join(macRoot, "Cursor.app");
+    const macTarget = path.join(macApp, "Contents", "Resources", "app", "out", "vs", "code", "electron-sandbox", "workbench");
+    fs.mkdirSync(macTarget, { recursive: true });
+    assert.equal(allowedTarget(macTarget), true);
+    assert.equal(installRootFor(macTarget), macApp);
+    assert.equal(hasUpdaterArtifacts(macTarget), false);
+    const stagingDir = path.join(macRoot, "Cursor.app.tmp");
+    fs.mkdirSync(stagingDir);
+    assert.equal(hasUpdaterArtifacts(macTarget), true);
+    fs.rmSync(stagingDir, { recursive: true, force: true });
+    assert.equal(hasUpdaterArtifacts(macTarget), false);
+    console.log("PASS macOS Cursor.app layout and staging artifact detection");
   }
   {
     const f = fixture({ fail: true });

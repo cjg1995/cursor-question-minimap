@@ -11,6 +11,7 @@ const WORKBENCH_DEPTH = WORKBENCH_SUFFIX.split(path.sep).length;
 const RENDERER = "cursor-question-minimap.js";
 const CONFIG_SCRIPT = "cursor-question-minimap.config.js";
 const INNO_TEMP_PATTERN = /^is-[a-z0-9]+\.tmp$/i;
+const MAC_STAGING_PATTERN = /^Cursor\.app\.(tmp|update|new)$/i;
 const UPDATER_PROCESS_PATTERN = /^(CodeSetup|CursorSetup|CursorUserSetup|CursorSystemSetup|inno_updater)[^"]*\.(exe|tmp)$/i;
 const UPDATER_CHECK_CACHE_MS = 2000;
 
@@ -39,12 +40,17 @@ function resolveCanonicalPath(target) {
 function installRootFor(target) {
   let dir = path.normalize(target);
   for (let i = 0; i < WORKBENCH_DEPTH; i += 1) dir = path.dirname(dir);
+  // On macOS, /Applications/Cursor.app/Contents/Resources/... resolves to .../Contents;
+  // step up one more level to the .app bundle root.
+  if (path.basename(dir).toLowerCase() === "contents" && path.basename(path.dirname(dir)).toLowerCase().endsWith(".app")) {
+    return path.dirname(dir);
+  }
   return dir;
 }
 
-function dirHasInnoTemp(dir) {
+function dirHasPattern(dir, pattern) {
   try {
-    return fs.readdirSync(dir).some((name) => INNO_TEMP_PATTERN.test(name));
+    return fs.readdirSync(dir).some((name) => pattern.test(name));
   } catch {
     return false;
   }
@@ -52,23 +58,34 @@ function dirHasInnoTemp(dir) {
 
 function hasUpdaterArtifacts(target) {
   const root = installRootFor(target);
+  if (root.toLowerCase().endsWith(".app")) {
+    return dirHasPattern(path.dirname(root), MAC_STAGING_PATTERN);
+  }
   const dirs = [root, path.join(root, "resources", "app")];
   if (path.basename(root) === "_") dirs.push(path.dirname(root));
-  return dirs.some(dirHasInnoTemp);
+  return dirs.some((dir) => dirHasPattern(dir, INNO_TEMP_PATTERN));
 }
 
 function detectRunningUpdaterProcess() {
-  if (process.platform !== "win32") return Promise.resolve(false);
-  return new Promise((resolve) => {
-    execFile("tasklist.exe", ["/FO", "CSV", "/NH"], { windowsHide: true, timeout: 5000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout) => {
-      if (error || !stdout) return resolve(false);
-      for (const line of String(stdout).split(/\r?\n/)) {
-        const match = /^"([^"]+)"/.exec(line.trim());
-        if (match && UPDATER_PROCESS_PATTERN.test(match[1])) return resolve(true);
-      }
-      resolve(false);
+  if (process.platform === "win32") {
+    return new Promise((resolve) => {
+      execFile("tasklist.exe", ["/FO", "CSV", "/NH"], { windowsHide: true, timeout: 5000, maxBuffer: 2 * 1024 * 1024 }, (error, stdout) => {
+        if (error || !stdout) return resolve(false);
+        for (const line of String(stdout).split(/\r?\n/)) {
+          const match = /^"([^"]+)"/.exec(line.trim());
+          if (match && UPDATER_PROCESS_PATTERN.test(match[1])) return resolve(true);
+        }
+        resolve(false);
+      });
     });
-  });
+  }
+  if (process.platform === "darwin") {
+    // Electron autoUpdater on macOS uses Squirrel.Mac's ShipIt helper process.
+    return new Promise((resolve) => {
+      execFile("pgrep", ["-if", "ShipIt"], { timeout: 3000 }, (error) => resolve(!error));
+    });
+  }
+  return Promise.resolve(false);
 }
 // Carry the last few bytes across blocks so a split marker is found as well.
 function containsBridge(file) {
@@ -111,10 +128,16 @@ function allowedTarget(target) {
 }
 function mainPath(target) { return path.resolve(target, "..", "..", "..", "workbench", "workbench.desktop.main.js"); }
 function install(target, sourceRoot) {
+  if (process.platform === "win32") {
+    return new Promise((resolve, reject) => {
+      execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",
+        "-File", path.join(sourceRoot, "install.ps1"), "-TargetDir", target, "-SkipStart", "-SkipAutoStart"],
+      { windowsHide: true, timeout: 90000, maxBuffer: 1024 * 1024 }, (error) => error ? reject(error) : resolve());
+    });
+  }
   return new Promise((resolve, reject) => {
-    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",
-      "-File", path.join(sourceRoot, "install.ps1"), "-TargetDir", target, "-SkipStart", "-SkipAutoStart"],
-    { windowsHide: true, timeout: 90000, maxBuffer: 1024 * 1024 }, (error) => error ? reject(error) : resolve());
+    execFile(process.execPath, [path.join(sourceRoot, "patch-workbench.js"), "install", "--target", target, "--source-root", sourceRoot],
+      { timeout: 90000, maxBuffer: 1024 * 1024 }, (error) => error ? reject(error) : resolve());
   });
 }
 
@@ -130,7 +153,7 @@ class Maintenance {
     this.detectUpdaterProcess = this.detectUpdaterProcessOverride ?? true;
     this.updaterCheckCache = { checkedAt: -Infinity, active: false };
     this.clock = options.clock || Date.now;
-    this.sourceFiles = [RENDERER, "install.ps1", "bridge-cursor-3.22.ps1", "maintenance-common.ps1", "helper-config.json"]
+    this.sourceFiles = [RENDERER, "install.ps1", "patch-workbench.js", "bridge-cursor-3.22.ps1", "maintenance-common.ps1", "helper-config.json"]
       .map(name => path.join(this.sourceRoot, name));
     this.targets = new Map();
     this.cache = new Map();
