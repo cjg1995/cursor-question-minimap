@@ -67,7 +67,7 @@ function resolveBrowserExecutable() {
     }
     console.log(result.log);
     if (!result.title.startsWith('PASS')) throw new Error('Browser regression: ' + result.title);
-    console.log('PASS Edge browser regression');
+    console.log('PASS browser regression (' + path.basename(edge) + ')');
     await call('Browser.close').catch(() => {});
   } finally {
     socket?.close();
@@ -77,6 +77,14 @@ function resolveBrowserExecutable() {
     if (path.dirname(dir) !== path.resolve(os.tmpdir()) || !path.basename(dir).startsWith('cqmn-browser-')) {
       throw new Error('Unexpected browser fixture directory: ' + dir);
     }
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
+        break;
+      } catch (cleanupError) {
+        if (attempt === 5) break;
+        await delay(250);
+      }
+    }
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
